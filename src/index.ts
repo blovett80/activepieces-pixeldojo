@@ -1,6 +1,7 @@
+import { router } from "./router";
 import { createAction, createPiece, PieceAuth, Property } from "@activepieces/pieces-framework";
 
-const auth = PieceAuth.SecretText({ displayName: "PixelDojo API key", required: true });
+const auth = PieceAuth.SecretText({ displayName: "PixelDojo or PixelRouter API key", required: true });
 async function request(key: string, path: string, params?: Record<string, unknown>) {
   const headers = new Headers({ Authorization: "Bearer " + key });
   if (params) {
@@ -30,11 +31,12 @@ function validate(text: string, url?: string) {
 const still = createAction({
   name: "generate_image",
   displayName: "Generate or Edit Image",
-  description: "Submit one paid P-Image job. Include an image to edit it.",
+  description: "Generate with the connected provider. Live jobs spend credits. PixelRouter limit $0.25.",
   auth,
   props: { prompt, image },
   async run({ auth, propsValue: { prompt, image } }) {
     validate(prompt, image);
+    if (auth.secret_text.startsWith("pr_")) return router(auth.secret_text, prompt, image);
     return request(auth.secret_text, "models/" + (image ? "p-image-edit" : "p-image") + "/run", {
       prompt,
       aspect_ratio: "16:9",
@@ -45,7 +47,7 @@ const still = createAction({
 const clip = createAction({
   name: "generate_video",
   displayName: "Generate Video",
-  description: "Submit one paid 720p P-Video job. Optionally animate a first frame.",
+  description: "PixelDojo only. Submit one paid 720p P-Video job. Optionally animate a first frame.",
   auth,
   props: {
     prompt,
@@ -56,6 +58,7 @@ const clip = createAction({
     validate(prompt, image);
     if (!Number.isInteger(duration) || duration < 1 || duration > 20)
       throw new Error("Use 1–20 whole seconds.");
+    if (auth.secret_text.startsWith("pr_")) throw Error("Video requires a PixelDojo connection");
     return request(auth.secret_text, "models/p-video/run", {
       prompt,
       image: image || undefined,
@@ -72,13 +75,17 @@ const status = createAction({
   auth,
   props: { jobId: Property.ShortText({ displayName: "Job ID", required: true }) },
   async run({ auth, propsValue: { jobId } }) {
+    if (auth.secret_text.startsWith("pr_")) {
+      if (!jobId) throw Error("Enter a job ID");
+      return router(auth.secret_text, undefined, undefined, jobId);
+    }
     if (!/^job_[a-zA-Z0-9_-]+$/.test(jobId)) throw new Error("Invalid job ID");
     return request(auth.secret_text, "jobs/" + jobId);
   },
 });
 export const pixeldojo = createPiece({
-  displayName: "PixelDojo",
-  description: "Generate and edit images and create videos.",
+  displayName: "PixelDojo and PixelRouter",
+  description: "Generate images with either provider. Create videos with PixelDojo.",
   auth,
   minimumSupportedRelease: "0.96.2",
   logoUrl: "https://pixeldojo.ai/pdlogo.png",
